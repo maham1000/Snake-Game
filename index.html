@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snake Game – By Maham Baig</title>
+<style>
+body { margin:0; font-family:Arial; background:#111; color:#fff; display:flex; justify-content:center; align-items:flex-start; height:100vh; padding-top:20px; }
+.container { width:100%; max-width:500px; text-align:center; position:relative; }
+canvas { background:#000; width:100%; height:auto; border:3px solid #4caf50; border-radius:10px; display:block; margin:20px auto 0 auto; }
+#scorePanel { margin:10px 0; font-size:18px; z-index:1; position:relative; }
+#settingsPanel { position:fixed; bottom:-500px; left:0; width:100%; background:#222; border-top-left-radius:15px; border-top-right-radius:15px; padding:25px 15px 15px 15px; box-shadow:0 -5px 15px rgba(0,0,0,0.5); transition:0.35s ease-in-out; z-index:1000; }
+#settingsPanel.open { bottom:0; }
+.setting-row { margin:15px 0 10px 0; text-align:left; }
+label { font-size:16px; }
+.toggle-btn { width:60px; height:30px; background:#444; border-radius:20px; position:relative; display:inline-block; cursor:pointer; }
+.toggle-btn span { position:absolute; width:26px; height:26px; background:#fff; border-radius:50%; top:2px; left:2px; transition:0.25s; }
+.toggle-btn.active { background:#4caf50; }
+.toggle-btn.active span { left:32px; }
+#settingsBtn { position:fixed; bottom:20px; right:20px; background:#4caf50; border:none; padding:14px 18px; border-radius:50%; font-size:22px; cursor:pointer; box-shadow:0 0 10px rgba(0,0,0,0.4); z-index:1001; }
+.control-btns { margin-top:10px; display:flex; justify-content:center; gap:10px; position:relative; top:0; }
+.control-btns button { background:#4caf50; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-size:16px; }
+#backBtn { position:absolute; top:25px; left:25px; background:#4caf50; border:none; padding:6px 10px; border-radius:50%; cursor:pointer; font-size:18px; z-index:1002; }
+#gameOverPanel { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#222; padding:20px 30px; border-radius:10px; display:none; text-align:center; z-index:800; }
+#gameOverPanel h2 { margin:0 0 10px 0; }
+#gameOverPanel p { margin:0; font-size:16px; }
+#gameOverPanel button { background:#4caf50; border:none; padding:10px 20px; margin-top:10px; border-radius:5px; cursor:pointer; font-size:16px; }
+#bonusLine { position:absolute; bottom:0; left:0; height:5px; background:blue; width:0%; }
+</style>
+</head>
+<body>
+<div class="container">
+<h2>Snake Game 🐍– by <b>Maham Baig</b></h2>
+<div id="scorePanel">Score: <span id="score">0</span> | High Score: <span id="highScore">0</span></div>
+<canvas id="gameCanvas" width="320" height="320"></canvas>
+<div class="control-btns">
+<button id="startBtn">Start</button>
+<button id="pauseBtn">Pause</button>
+<button id="continueBtn">Continue</button>
+</div>
+<div id="gameOverPanel">
+<h2>Game Over!</h2>
+<p>Your Score: <span id="finalScore">0</span></p>
+<button id="restartBtn">Restart</button>
+</div>
+<div id="bonusLine"></div>
+</div>
+<button id="settingsBtn">⚙️</button>
+<div id="settingsPanel">
+<button id="backBtn">←</button>
+<h3 style="margin-top:40px;">Game Settings</h3>
+<div class="setting-row"><label>Sound: </label><div class="toggle-btn" id="soundToggle"><span></span></div></div>
+<div class="setting-row"><label>Vibration: </label><div class="toggle-btn" id="vibrateToggle"><span></span></div></div>
+<div class="setting-row"><label>Volume: </label><input type="range" id="volumeControl" min="0" max="1" step="0.05" value="0.5" /></div>
+<div class="setting-row"><label>Snake Speed: </label><input type="range" id="speedControl" min="80" max="250" value="150" /></div>
+<div class="setting-row"><label>Snake Color: </label><input type="color" id="snakeColor" value="#00ff22" /></div>
+<div class="setting-row"><label>Food Color: </label><input type="color" id="foodColor" value="#ff3333" /></div>
+<div class="setting-row"><label>Background Color: </label><input type="color" id="bgColor" value="#000000" /></div>
+<div class="setting-row"><label>Bonus Food Duration (sec): </label><input type="number" id="bonusTime" value="5" min="1" max="20"/></div>
+</div>
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+let box=20;
+let snake=[];
+let dx=box, dy=0;
+let food={x:0,y:0,score:1};
+let score=0;
+let highScore=localStorage.getItem("snakeHighScore")||0;
+document.getElementById("highScore").textContent=highScore;
+let baseSpeed=220;
+let speed=baseSpeed;
+let snakeColor="#00ff22";
+let foodColor="#ff3333";
+let bgColor="#000000";
+let soundOn=localStorage.getItem("snakeSound")==='true';
+let vibrateOn=localStorage.getItem("snakeVibrate")==='true';
+let volume=parseFloat(localStorage.getItem("snakeVolume"))||0.5;
+let gameInterval=null;
+let isPaused=false;
+const gameOverPanel=document.getElementById("gameOverPanel");
+const finalScore=document.getElementById("finalScore");
+let bonusCounter=0;
+let bonusDuration=document.getElementById('bonusTime').value*1000;
+const bonusLine=document.getElementById('bonusLine');
+
+// Sounds
+const sndFood = new Audio('https://actions.google.com/sounds/v1/cartoon/pop.ogg');
+const sndBonus = new Audio('https://actions.google.com/sounds/v1/cartoon/slide_whistle.ogg');
+const sndGameOver = new Audio('https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg');
+
+function updateSettings(){
+ sndFood.volume = volume;
+ sndBonus.volume = volume;
+ sndGameOver.volume = volume;
+ canvas.style.background = bgColor;
+ localStorage.setItem("snakeSound", soundOn);
+ localStorage.setItem("snakeVibrate", vibrateOn);
+ localStorage.setItem("snakeVolume", volume);
+}
+
+function playSound(sound){if(soundOn){sound.currentTime=0;sound.play();}}
+
+function placeFood(){
+let collision;
+do{
+food={x:Math.floor(Math.random()*Math.floor(320/box))*box,y:Math.floor(Math.random()*Math.floor(320/box))*box,score:1,bonus:false};
+collision=false;
+for(let part of snake){if(part.x===food.x && part.y===food.y){collision=true; break;}}
+}while(collision);
+if(bonusCounter>0 && bonusCounter%5===0){
+food.score=5; food.bonus=true; bonusLine.style.width='100%'; playSound(sndBonus);
+setTimeout(()=>{food.score=1; food.bonus=false; bonusLine.style.width='0%';},bonusDuration);
+}}
+
+function initGame(){
+snake=[{x:150,y:150},{x:130,y:150},{x:110,y:150}];
+dx=box; dy=0;
+score=0;
+speed=baseSpeed;
+document.getElementById("score").textContent=score;
+gameOverPanel.style.display='none';
+bonusCounter=0;
+placeFood();
+clearInterval(gameInterval);
+isPaused=false;
+gameInterval=setInterval(gameLoop,speed);
+updateSettings();
+}
+
+function drawSnake(){
+snake.forEach((part,i)=>{
+ctx.fillStyle=i===0?snakeColor:"#0aff55";
+ctx.strokeStyle="#003300";
+ctx.lineWidth=1;
+ctx.fillRect(part.x+2,part.y+2,box-4,box-4);
+ctx.strokeRect(part.x+2,part.y+2,box-4,box-4);
+});
+}
+function drawFood(){ctx.fillStyle=food.bonus?"blue":foodColor;ctx.fillRect(food.x+4,food.y+4,box-8,box-8);}
+
+function move(){
+const head={x:snake[0].x+dx,y:snake[0].y+dy};
+snake.unshift(head);
+if(Math.abs(head.x-food.x)<box && Math.abs(head.y-food.y)<box){
+score+=food.score;
+bonusCounter++;
+document.getElementById("score").textContent=score;
+placeFood();
+speed=Math.max(50,speed-2);
+if(vibrateOn) navigator.vibrate(100);
+if(food.bonus) playSound(sndBonus); else playSound(sndFood);
+}else{snake.pop();}
+}
+
+function checkCollision(){
+const head=snake[0];
+if(head.x<0||head.x>=320||head.y<0||head.y>=320) return true;
+for(let i=1;i<snake.length;i++){if(head.x===snake[i].x&&head.y===snake[i].y) return true;}
+return false;
+}
+
+function gameLoop(){
+if(isPaused) return;
+if(checkCollision()){
+if(vibrateOn) navigator.vibrate([200,100,200]);
+playSound(sndGameOver);
+if(score>highScore){highScore=score;localStorage.setItem("snakeHighScore",highScore);document.getElementById("highScore").textContent=highScore;}
+finalScore.textContent=score;
+gameOverPanel.style.display='block';
+gameOverPanel.style.zIndex='900';
+clearInterval(gameInterval);
+return;
+}
+ctx.fillStyle = bgColor;
+ctx.fillRect(0,0,320,320);
+if(food.bonus){
+let w = parseFloat(bonusLine.style.width);
+bonusLine.style.width = Math.max(0,w-100/(bonusDuration/50))+'%';
+}
+drawFood();
+move();
+drawSnake();
+}
+
+// Controls
+const startBtn=document.getElementById('startBtn');
+const pauseBtn=document.getElementById('pauseBtn');
+const continueBtn=document.getElementById('continueBtn');
+const restartBtn=document.getElementById('restartBtn');
+const settingsBtn=document.getElementById('settingsBtn');
+const backBtn=document.getElementById('backBtn');
+const soundToggle=document.getElementById('soundToggle');
+const vibrateToggle=document.getElementById('vibrateToggle');
+const volumeControl=document.getElementById('volumeControl');
+const speedControl=document.getElementById('speedControl');
+const snakeColorInput=document.getElementById('snakeColor');
+const foodColorInput=document.getElementById('foodColor');
+const bgColorInput=document.getElementById('bgColor');
+const bonusTimeInput=document.getElementById('bonusTime');
+
+// Initialize toggle buttons according to stored values
+if(soundOn) soundToggle.classList.add('active');
+if(vibrateOn) vibrateToggle.classList.add('active');
+
+startBtn.addEventListener('click',()=>{initGame();});
+pauseBtn.addEventListener('click',()=>{isPaused=true;});
+continueBtn.addEventListener('click',()=>{isPaused=false;});
+restartBtn.addEventListener('click',()=>{initGame();});
+settingsBtn.addEventListener('click',()=>{document.getElementById('settingsPanel').classList.add('open'); isPaused=true;});
+backBtn.addEventListener('click',()=>{document.getElementById('settingsPanel').classList.remove('open'); isPaused=false;});
+soundToggle.addEventListener('click',()=>{soundOn=!soundOn; soundToggle.classList.toggle('active'); updateSettings();});
+vibrateToggle.addEventListener('click',()=>{vibrateOn=!vibrateOn; vibrateToggle.classList.toggle('active'); updateSettings();});
+volumeControl.addEventListener('input',(e)=>{volume=parseFloat(e.target.value); updateSettings();});
+speedControl.addEventListener('input',(e)=>{baseSpeed=parseInt(e.target.value);});
+snakeColorInput.addEventListener('input',(e)=>{snakeColor=e.target.value;});
+foodColorInput.addEventListener('input',(e)=>{foodColor=e.target.value;});
+bgColorInput.addEventListener('input',(e)=>{bgColor=e.target.value; updateSettings();});
+bonusTimeInput.addEventListener('input',(e)=>{bonusDuration=parseInt(e.target.value)*1000;});
+
+// Arrow Key Controls
+window.addEventListener('keydown', function(e) {
+const key = e.key;
+if(key==='ArrowUp' && dy===0){dx=0;dy=-box;}
+if(key==='ArrowDown' && dy===0){dx=0;dy=box;}
+if(key==='ArrowLeft' && dx===0){dx=-box;dy=0;}
+if(key==='ArrowRight' && dx===0){dx=box;dy=0;}
+});
+</script>
+</body>
+</html>
